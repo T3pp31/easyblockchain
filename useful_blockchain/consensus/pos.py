@@ -323,7 +323,9 @@ class ProofOfStake(ConsensusProtocol):
         self, chain: list[Block], genesis_stakes: dict[str, int]
     ) -> None:
         """チェーン再生時にバリデータセットと genesis の基準状態を復元する。"""
-        self.genesis_stakes = dict(genesis_stakes)
-        self.validators = self.compute_validators_from_chain(
-            chain, self.genesis_stakes, self.settings
+        new_genesis_stakes = dict(genesis_stakes)
+        new_validators = self.compute_validators_from_chain(
+            chain, new_genesis_stakes, self.settings
         )
+        self.genesis_stakes = new_genesis_stakes
+        self.validators = new_validators
