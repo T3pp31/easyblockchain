@@ -155,6 +155,67 @@ def test_select_canonical_chain_uses_genesis_stakes_for_validation(pos_setup):
     assert selected == long_chain
 
 
+def test_select_proposer_rejects_zero_total_stake():
+    # Given: 非空だが合計ステークが 0 のバリデータ集合
+    # When: select_proposer を呼ぶ
+    # Then: ZeroDivisionError ではなく ValueError
+    pos = ProofOfStake(PosSettings(min_stake=100, block_reward=10))
+    for stake_map in ({"validator-a": 0}, {"validator-a": 200, "validator-b": -200}):
+        with pytest.raises(ValueError, match="Total stake must be positive"):
+            pos.select_proposer(1, stake_map)
+
+
+def test_validate_block_returns_invalid_for_zero_total_stake(pos_setup):
+    # Given: 合計ステークが 0 の validators_at_state と形式上のブロック
+    # When: validate_block を呼ぶ
+    # Then: 例外ではなく invalid が返る
+    _, _, instances, _ = pos_setup
+    pos = instances["validator-a"]
+    block = {
+        "block_header": {
+            "consensus_type": "pos",
+            "validator_id": "validator-a",
+            "slot": 1,
+            "prev_hash": "0" * 64,
+            "tran_hash": "f" * 64,
+        },
+        "tran_body": {"input_data": [], "output_data": []},
+    }
+    zero_stakes = {"validator-a": 200, "validator-b": -200}
+    result = pos.validate_block(block, [], validators_at_state=zero_stakes)
+    assert result.valid is False
+    assert result.reason == "total stake must be positive"
+
+
+def test_compute_validators_from_chain_rejects_invalid_genesis_stakes():
+    # Given: 非正または min_stake 未満の genesis_stakes
+    # When: compute_validators_from_chain を呼ぶ
+    # Then: ValueError で早期に拒否する
+    settings = PosSettings(min_stake=100, block_reward=10)
+    for stakes in (
+        {"validator-a": 99},
+        {"validator-a": 0},
+        {"validator-a": -100},
+        {"validator-a": True},
+        {"validator-a": 100.5},
+    ):
+        with pytest.raises(ValueError, match="Genesis stake"):
+            ProofOfStake.compute_validators_from_chain([], stakes, settings)
+    strict = PosSettings(min_stake=0, block_reward=10)
+    with pytest.raises(ValueError, match="Genesis stake"):
+        ProofOfStake.compute_validators_from_chain([], {"validator-a": 0}, strict)
+
+
+def test_validate_chain_with_genesis_stakes_rejects_invalid_genesis_stakes(pos_setup):
+    # Given: 不正な genesis_stakes
+    # When: validate_chain_with_genesis_stakes を呼ぶ
+    # Then: False ではなく ValueError で早期に拒否する
+    _, _, instances, settings = pos_setup
+    pos = next(iter(instances.values()))
+    with pytest.raises(ValueError, match="Genesis stake"):
+        pos.validate_chain_with_genesis_stakes([], {"validator-a": 0})
+
+
 def test_validate_block_returns_invalid_for_missing_tran_body(pos_setup):
     _, _, instances, _ = pos_setup
     pos = instances["validator-a"]
