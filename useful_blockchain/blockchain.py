@@ -153,12 +153,15 @@ class BlockChain:
         )
         if not verification.valid:
             return False
-        self.chain = list(new_chain)
+        replacement_chain = list(new_chain)
         if self.consensus is not None and genesis_stakes is not None:
             from useful_blockchain.consensus.pos import ProofOfStake
 
             if isinstance(self.consensus, ProofOfStake):
-                self.consensus.sync_validators_from_chain(self.chain, genesis_stakes)
+                self.consensus.sync_validators_from_chain(
+                    replacement_chain, genesis_stakes
+                )
+        self.chain = replacement_chain
         return True
 
     def verify_chain(

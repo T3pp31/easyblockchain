@@ -32,12 +32,27 @@ class ProofOfStake(ConsensusProtocol):
         return "pos"
 
     @staticmethod
+    def _validate_genesis_stakes(
+        genesis_stakes: dict[str, int],
+        settings: PosSettings,
+    ) -> None:
+        """genesis_stakes の各ステークが正の整数で min_stake 以上であることを検証する。"""
+        minimum = max(settings.min_stake, 1)
+        for validator_id, stake in genesis_stakes.items():
+            if isinstance(stake, bool) or not isinstance(stake, int) or stake < minimum:
+                raise ValueError(
+                    f"Genesis stake {stake!r} for validator {validator_id!r} "
+                    f"must be an integer >= {minimum}"
+                )
+
+    @staticmethod
     def compute_validators_from_chain(
         chain: list[Block],
         genesis_stakes: dict[str, int],
         settings: PosSettings,
     ) -> dict[str, int]:
         """genesis_stakes とチェーン上の報酬から実行時ステークを導出する。"""
+        ProofOfStake._validate_genesis_stakes(genesis_stakes, settings)
         validators = dict(genesis_stakes)
         for block in chain:
             ProofOfStake.apply_block_reward(validators, block, settings)
@@ -73,8 +88,11 @@ class ProofOfStake(ConsensusProtocol):
         stake_map = validators if validators is not None else self.validators
         if not stake_map:
             raise ValueError("No validators registered")
+        total_stake = self.get_total_stake(stake_map)
+        if total_stake <= 0:
+            raise ValueError("Total stake must be positive")
         seed = hashlib.sha256(f"slot-{slot}".encode()).hexdigest()
-        pick = int(seed, 16) % self.get_total_stake(stake_map)
+        pick = int(seed, 16) % total_stake
         cumulative = 0
         for validator_id, stake in sorted(stake_map.items()):
             cumulative += stake
@@ -163,6 +181,9 @@ class ProofOfStake(ConsensusProtocol):
 
         if validator_id not in validators:
             return ValidationResult(valid=False, reason="unknown validator")
+
+        if self.get_total_stake(validators) <= 0:
+            return ValidationResult(valid=False, reason="total stake must be positive")
 
         tran_body = block.get("tran_body")
         prev_hash = header.get("prev_hash")
@@ -277,6 +298,7 @@ class ProofOfStake(ConsensusProtocol):
         genesis_prev_hash: str | None = None,
     ) -> bool:
         expected_genesis = genesis_prev_hash or self.genesis_prev_hash
+        self._validate_genesis_stakes(genesis_stakes, self.settings)
         validators = dict(genesis_stakes)
         for index, block in enumerate(chain):
             previous = chain[index - 1] if index > 0 else None
@@ -301,7 +323,9 @@ class ProofOfStake(ConsensusProtocol):
         self, chain: list[Block], genesis_stakes: dict[str, int]
     ) -> None:
         """チェーン再生時にバリデータセットと genesis の基準状態を復元する。"""
-        self.genesis_stakes = dict(genesis_stakes)
-        self.validators = self.compute_validators_from_chain(
-            chain, self.genesis_stakes, self.settings
+        new_genesis_stakes = dict(genesis_stakes)
+        new_validators = self.compute_validators_from_chain(
+            chain, new_genesis_stakes, self.settings
         )
+        self.genesis_stakes = new_genesis_stakes
+        self.validators = new_validators

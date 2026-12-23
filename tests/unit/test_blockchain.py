@@ -184,6 +184,30 @@ def test_replace_chain_empty_chain_resets_to_genesis_stakes(pos_setup):
     assert pos.validators == genesis_stakes
 
 
+def test_replace_chain_invalid_genesis_stakes_preserves_existing_state(pos_setup):
+    # Given: 既存の PoS チェーンとバリデータ状態
+    # When: 不正な genesis ステークで空チェーンに置き換える
+    # Then: ValueError が発生し、チェーンとバリデータ状態は変更されない
+    from pos_helpers import build_pos_chain
+
+    validators, managers, instances, settings = pos_setup
+    genesis_stakes = dict(validators)
+    chain = build_pos_chain(genesis_stakes, instances, settings, num_blocks=1)
+    pos = instances["validator-a"]
+    bc = BlockChain(enable_signature=True, consensus=pos)
+    assert bc.replace_chain(chain, genesis_stakes=genesis_stakes) is True
+    original_chain = list(bc.chain)
+    original_validators = dict(pos.validators)
+    original_genesis = dict(pos.genesis_stakes)
+
+    with pytest.raises(ValueError):
+        bc.replace_chain([], genesis_stakes={"validator-a": 0})
+
+    assert bc.chain == original_chain
+    assert pos.validators == original_validators
+    assert pos.genesis_stakes == original_genesis
+
+
 def _legacy_block(index: int, prev_hash: str, tran_hash: str) -> dict:
     return {
         "block_index": index,
